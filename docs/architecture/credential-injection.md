@@ -100,7 +100,9 @@ Codex and Claude reject it at compilation, and the Python runtime fails at
 startup. A request without a caller token fails instead of connecting
 anonymously. The runtime discovers tools on first use, because startup has no
 caller token. Controller discovery also has no caller token, so servers that
-require one should set the `kagent.dev/discovery: disabled` label. The runtime
+require one should set `spec.discovery.authentication` (see
+[Discovery credentials](#discovery-credentials)) or the
+`kagent.dev/discovery: disabled` label. The runtime
 shares one MCP session per server. The standalone SSE stream and session
 teardown therefore carry the token of the caller that opened the session.
 
@@ -148,11 +150,12 @@ Secrets. Omit unused credential fields: `tokenPassthrough: false` still counts
 as a set field for this union. MCP `headersFrom` may still supply other headers,
 but cannot supply `Authorization`. Model `defaultHeaders` cannot override the
 credential header.
-Global MCP discovery is disabled automatically for Actor authentication;
-the executing runtime discovers tools using its own identity. Control-plane
-MCP calls cannot authenticate as an Actor.
-These servers publish no global tool catalog, so their tools do not appear in
-the UI tool picker; agents discover them at runtime.
+Global MCP discovery is disabled automatically for Actor authentication
+unless `spec.discovery.authentication` supplies a credential; the executing
+runtime discovers tools using its own identity. Control-plane MCP calls cannot
+authenticate as an Actor.
+Without a discovery credential these servers publish no global tool catalog, so
+their tools do not appear in the UI tool picker; agents discover them at runtime.
 
 EgressPolicy uses the same token settings as an alternative to `secretKeyRef`:
 
@@ -177,6 +180,32 @@ reserved for internal control-plane calls and cannot be exported. Lifetimes
 range from 300 to 3600 seconds and default to 900 seconds. Actor JWT settings
 follow the same grant lifetimes as Secret credentials: model and MCP bindings
 are pinned in revisions, while EgressPolicy bindings update existing Actors.
+
+## Discovery credentials
+
+Servers that use `tokenPassthrough` or `actorJwt` can give the controller a
+separate credential for catalog discovery:
+
+```yaml
+spec:
+  tokenPassthrough: true
+  discovery:
+    authentication:
+      header: Authorization
+      prefix: "Bearer "
+      secretKeyRef:
+        name: mcp-discovery
+        key: token
+```
+
+The controller reads the Secret from the RemoteMCPServer's namespace and sends
+the header only when it lists tools for the catalog. The value replaces any
+`headersFrom` entry with the same name on those requests. Agent runtimes and
+MCP Apps calls from the UI never receive this credential. Kagent cannot limit
+what the credential permits, so the MCP server should accept it only for
+listing tools. A server that filters tools per caller publishes the list
+visible to this credential. The `kagent.dev/discovery: disabled` label still
+disables discovery.
 
 ## Deferred API fields
 
