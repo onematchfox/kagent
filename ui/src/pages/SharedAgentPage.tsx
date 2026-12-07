@@ -1,4 +1,4 @@
-import { Alert, Skeleton, Typography } from "antd";
+import { Alert, Skeleton } from "antd";
 import { useTheme } from "@emotion/react";
 import { useParams } from "react-router-dom";
 import { PageFrame } from "@/components/Structure/PageFrame";
@@ -8,8 +8,6 @@ import { useAgentInstance } from "@/api";
 import { useChat } from "@/api/hooks/useChat";
 import { useLiveTranscript } from "@/api/hooks/useLiveTranscript";
 import { shortInstanceId } from "@/components/agent-instances/instanceLabels";
-
-const { Text } = Typography;
 
 /**
  * A conversation somebody shared, opened by the link they sent.
@@ -52,22 +50,18 @@ export function SharedAgentPage() {
   });
 
   return (
-    <PageFrame
-      title={id ? `Conversation ${shortInstanceId(id)}` : "Shared conversation"}
-      description="A conversation with an agent, shared with you to read."
+    // The transcript takes whatever height the title and notice leave, so its foot stays on screen.
+    <div
+      css={{
+        display: "flex",
+        flexDirection: "column",
+        height: `calc(100vh - ${theme.layout.headerHeight}px - ${theme.space(12)})`,
+      }}
     >
-      {/* Said on the page, not only in the URL. A reader who was sent a link has no
-          other way to know that what they are looking at is somebody else's
-          conversation, or why there is nowhere to reply. */}
-      <Alert
-        type="info"
-        showIcon
-        data-testid="shared-agent-notice"
-        title="Shared with you, read-only"
-        description="You are reading this conversation through a share link. Shared links do not allow replies."
-        css={{ marginBottom: theme.space(4) }}
+      <PageFrame
+        title={id ? `Conversation ${shortInstanceId(id)}` : "Shared conversation"}
+        description="A conversation with an agent, shared with you to read."
       />
-
       {error ? (
         <Alert
           type="error"
@@ -82,27 +76,28 @@ export function SharedAgentPage() {
       ) : instance.isLoading || chat.isLoadingHistory ? (
         <Skeleton active paragraph={{ rows: 6 }} data-testid="shared-agent-loading" />
       ) : (
-        // Bound the transcript height so long conversations scroll within it.
         <div
           data-testid="shared-agent-transcript"
           css={{
             display: "flex",
             flexDirection: "column",
+            flex: 1,
             minHeight: 0,
-            height: `calc(100vh - ${theme.layout.headerHeight}px - ${theme.space(48)})`,
           }}
         >
           <ChatTranscript chat={chat} sessionId={id} readOnly />
         </div>
       )}
 
-      <Text
-        type="secondary"
-        css={{ display: "block", marginTop: theme.space(4), fontSize: 12 }}
-      >
-        Shares can be revoked by whoever created them, and this link stops working
-        when they are.
-      </Text>
-    </PageFrame>
+      {/* Where the composer sits in a live chat, so it explains the missing reply box. */}
+      <Alert
+        type="info"
+        showIcon
+        data-testid="shared-agent-notice"
+        title="Shared with you, read-only"
+        description="You are reading this conversation through a share link, so you cannot reply. Whoever shared it can revoke the link, and it stops working when they do."
+        css={{ flexShrink: 0, marginTop: theme.space(4) }}
+      />
+    </div>
   );
 }
