@@ -51,9 +51,10 @@ const (
 
 var remoteGroupKind = v1alpha3.GroupVersion.WithKind("RemoteMCPServer").GroupKind().String()
 
-// ToolDiscoverer returns the tools currently advertised by one MCP server.
+// ToolDiscoverer returns the tools one MCP server advertises to the controller's
+// discovery identity.
 type ToolDiscoverer interface {
-	ListTools(context.Context, toolservice.MCPServerRef) ([]toolservice.MCPAppTool, error)
+	DiscoverTools(context.Context, toolservice.MCPServerRef) ([]toolservice.MCPAppTool, error)
 }
 
 // Reconciler publishes RemoteMCPServer discovery results to its status.
@@ -101,7 +102,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		return reconcile.Result{RequeueAfter: refreshInterval}, nil
 	}
 
-	tools, err := r.discoverer.ListTools(ctx, toolservice.MCPServerRef{
+	tools, err := r.discoverer.DiscoverTools(ctx, toolservice.MCPServerRef{
 		Ref: request.NamespacedName, GroupKind: remoteGroupKind,
 	})
 	if err != nil {
@@ -135,11 +136,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 }
 
 func discoveryDisabledMessage(server *v1alpha3.RemoteMCPServer) string {
-	if server.Spec.ActorJWT != nil {
-		return "Global tool discovery requires an executing Actor because actorJwt is enabled; agents resolve the tool list at run time"
-	}
 	if server.Labels[consts.DiscoveryLabel] == consts.DiscoveryDisabled {
 		return "Global tool discovery is disabled by the " + consts.DiscoveryLabel + " label; agents resolve the tool list at run time"
+	}
+	if server.Spec.Discovery != nil && server.Spec.Discovery.Authentication != nil {
+		return ""
+	}
+	if server.Spec.ActorJWT != nil {
+		return "Global tool discovery requires an executing Actor or spec.discovery.authentication because actorJwt is enabled; agents resolve the tool list at run time"
 	}
 	return ""
 }
@@ -204,6 +208,9 @@ func (r *Reconciler) requestsForDependency(ctx context.Context, object client.Ob
 func referencesDependency(server *v1alpha3.RemoteMCPServer, object client.Object) bool {
 	switch object.(type) {
 	case *corev1.Secret:
+		if ref := discoverySecretRef(server); ref != nil && ref.Name == object.GetName() {
+			return true
+		}
 		for i := range server.Spec.HeadersFrom {
 			from := server.Spec.HeadersFrom[i].ValueFrom
 			if from != nil && from.Type == v1alpha3.SecretValueSource && from.Name == object.GetName() {
@@ -219,6 +226,13 @@ func referencesDependency(server *v1alpha3.RemoteMCPServer, object client.Object
 		}
 	}
 	return false
+}
+
+func discoverySecretRef(server *v1alpha3.RemoteMCPServer) *corev1.SecretKeySelector {
+	if server.Spec.Discovery == nil || server.Spec.Discovery.Authentication == nil {
+		return nil
+	}
+	return server.Spec.Discovery.Authentication.SecretKeyRef
 }
 
 var _ reconcile.Reconciler = (*Reconciler)(nil)

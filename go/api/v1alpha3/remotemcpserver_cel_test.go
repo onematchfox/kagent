@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -87,4 +88,65 @@ func testMCPCredentialHeaderValidation(t *testing.T, cl ctrlclient.Client, names
 		server.Spec.HeadersFrom = append(server.Spec.HeadersFrom, ValueRef{Name: "X-Extra", Value: "example"})
 		require.ErrorContains(t, cl.Update(t.Context(), server), "must have at most 64 items")
 	})
+}
+
+func testMCPDiscoveryAuthenticationValidation(t *testing.T, cl ctrlclient.Client, namespace string) {
+	t.Helper()
+	credential := func() *RemoteMCPServerDiscovery {
+		return &RemoteMCPServerDiscovery{Authentication: &RemoteMCPServerDiscoveryAuthentication{
+			Header:       "Authorization",
+			Prefix:       new("Bearer "),
+			SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: "discovery"}, Key: "token"},
+		}}
+	}
+	for _, tc := range []struct {
+		name      string
+		configure func(*RemoteMCPServerSpec)
+		reject    string
+	}{
+		{name: "Given tokenPassthrough, when a discovery credential is admitted, assert that it is accepted", configure: func(spec *RemoteMCPServerSpec) {
+			spec.TokenPassthrough = new(true)
+		}},
+		{name: "Given actorJwt, when a discovery credential is admitted, assert that it is accepted", configure: func(spec *RemoteMCPServerSpec) {
+			spec.ActorJWT = &ActorJWT{Audiences: []string{"mcp"}}
+		}},
+		{name: "Given a credential without a prefix, when it is admitted, assert that it is accepted", configure: func(spec *RemoteMCPServerSpec) {
+			spec.Discovery.Authentication.Header = "X-API-Key"
+			spec.Discovery.Authentication.Prefix = nil
+		}},
+		{name: "Given discovery without authentication, when it is admitted, assert that it is rejected", configure: func(spec *RemoteMCPServerSpec) {
+			spec.Discovery.Authentication = nil
+		}, reject: "spec.discovery.authentication: Required value"},
+		{name: "Given a Cookie credential header, when it is admitted, assert that it is rejected", configure: func(spec *RemoteMCPServerSpec) {
+			spec.Discovery.Authentication.Header = "Cookie"
+		}, reject: "this header cannot carry a discovery credential"},
+		{name: "Given an invalid header name, when it is admitted, assert that it is rejected", configure: func(spec *RemoteMCPServerSpec) {
+			spec.Discovery.Authentication.Header = "X Key"
+		}, reject: "spec.discovery.authentication.header"},
+		{name: "Given a prefix with a newline, when it is admitted, assert that it is rejected", configure: func(spec *RemoteMCPServerSpec) {
+			spec.Discovery.Authentication.Prefix = new("Bearer\n")
+		}, reject: "spec.discovery.authentication.prefix"},
+		{name: "Given a Secret reference without a name, when it is admitted, assert that it is rejected", configure: func(spec *RemoteMCPServerSpec) {
+			spec.Discovery.Authentication.SecretKeyRef.Name = ""
+		}, reject: "secretKeyRef requires a name and key"},
+		{name: "Given an optional Secret reference, when it is admitted, assert that it is rejected", configure: func(spec *RemoteMCPServerSpec) {
+			spec.Discovery.Authentication.SecretKeyRef.Optional = new(true)
+		}, reject: "discovery credentials cannot be optional"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := &RemoteMCPServer{
+				ObjectMeta: metav1.ObjectMeta{Namespace: namespace, GenerateName: "mcp-discovery-auth-"},
+				Spec:       RemoteMCPServerSpec{Description: "MCP discovery credential validation", URL: "https://mcp.example.com/mcp", Discovery: credential()},
+			}
+			tc.configure(&server.Spec)
+			err := cl.Create(t.Context(), server)
+			if tc.reject != "" {
+				require.ErrorContains(t, err, tc.reject)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, cl.Get(t.Context(), ctrlclient.ObjectKeyFromObject(server), server))
+			require.Equal(t, "discovery", server.Spec.Discovery.Authentication.SecretKeyRef.Name)
+		})
+	}
 }

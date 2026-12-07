@@ -15,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kagent-dev/kagent/go/api/v1alpha3"
@@ -35,8 +36,28 @@ func NewRuntimeMCPClient(kubeClient client.Client) *RuntimeMCPClient {
 	return &RuntimeMCPClient{kubeClient: kubeClient}
 }
 
+// connectionPurpose selects which credentials a control-plane connection may use.
+type connectionPurpose int
+
+const (
+	// appConnection serves user-facing MCP Apps calls and never uses the discovery credential.
+	appConnection connectionPurpose = iota
+	// discoveryConnection serves catalog discovery and adds spec.discovery.authentication.
+	discoveryConnection
+)
+
 func (c *RuntimeMCPClient) ListTools(ctx context.Context, ref MCPServerRef) ([]MCPAppTool, error) {
-	session, cleanup, err := c.connect(ctx, ref)
+	return c.listTools(ctx, ref, appConnection)
+}
+
+// DiscoverTools lists tools for the global catalog. Only this call authenticates
+// with spec.discovery.authentication.
+func (c *RuntimeMCPClient) DiscoverTools(ctx context.Context, ref MCPServerRef) ([]MCPAppTool, error) {
+	return c.listTools(ctx, ref, discoveryConnection)
+}
+
+func (c *RuntimeMCPClient) listTools(ctx context.Context, ref MCPServerRef, purpose connectionPurpose) ([]MCPAppTool, error) {
+	session, cleanup, err := c.connect(ctx, ref, purpose)
 	if err != nil {
 		return nil, serviceerrors.NewInternal("Failed to connect to MCP server", err)
 	}
@@ -64,7 +85,7 @@ func (c *RuntimeMCPClient) ListTools(ctx context.Context, ref MCPServerRef) ([]M
 }
 
 func (c *RuntimeMCPClient) CallTool(ctx context.Context, ref MCPServerRef, toolName string, arguments any) (*mcp.CallToolResult, error) {
-	session, cleanup, err := c.connect(ctx, ref)
+	session, cleanup, err := c.connect(ctx, ref, appConnection)
 	if err != nil {
 		return nil, serviceerrors.NewInternal("Failed to connect to MCP server", err)
 	}
@@ -92,7 +113,7 @@ func (c *RuntimeMCPClient) CallTool(ctx context.Context, ref MCPServerRef, toolN
 }
 
 func (c *RuntimeMCPClient) ReadResource(ctx context.Context, ref MCPServerRef, uri string) (*mcp.ReadResourceResult, error) {
-	session, cleanup, err := c.connect(ctx, ref)
+	session, cleanup, err := c.connect(ctx, ref, appConnection)
 	if err != nil {
 		return nil, serviceerrors.NewInternal("Failed to connect to MCP server", err)
 	}
@@ -123,12 +144,16 @@ func (c *RuntimeMCPClient) ResolveServer(ctx context.Context, ref MCPServerRef) 
 	return server, nil
 }
 
-func (c *RuntimeMCPClient) connect(ctx context.Context, ref MCPServerRef) (*mcp.ClientSession, func(), error) {
+func (c *RuntimeMCPClient) connect(ctx context.Context, ref MCPServerRef, purpose connectionPurpose) (*mcp.ClientSession, func(), error) {
 	server, err := c.ResolveServer(ctx, ref)
 	if err != nil {
 		return nil, nil, err
 	}
-	if server.Spec.ActorJWT != nil {
+	var discoveryAuth *v1alpha3.RemoteMCPServerDiscoveryAuthentication
+	if purpose == discoveryConnection && server.Spec.Discovery != nil {
+		discoveryAuth = server.Spec.Discovery.Authentication
+	}
+	if server.Spec.ActorJWT != nil && discoveryAuth == nil {
 		return nil, nil, fmt.Errorf("actorJwt requires an executing Actor; control-plane MCP calls cannot supply it")
 	}
 	timeout := 30 * time.Second
@@ -141,6 +166,14 @@ func (c *RuntimeMCPClient) connect(ctx context.Context, ref MCPServerRef) (*mcp.
 	if err != nil {
 		cancel()
 		return nil, nil, fmt.Errorf("failed to resolve RemoteMCPServer headers: %w", err)
+	}
+	if discoveryAuth != nil {
+		value, err := resolveSecretKey(connectCtx, c.kubeClient, server.Namespace, discoveryAuth.SecretKeyRef)
+		if err != nil {
+			cancel()
+			return nil, nil, fmt.Errorf("failed to resolve RemoteMCPServer discovery credential: %w", err)
+		}
+		headers = withHeader(headers, discoveryAuth.Header, ptr.Deref(discoveryAuth.Prefix, "")+value)
 	}
 
 	httpClient := newMCPAppsHTTPClient(headers)
@@ -291,6 +324,28 @@ func resolveHeaders(ctx context.Context, kube client.Reader, namespace string, r
 		headers[ref.Name] = value
 	}
 	return headers, nil
+}
+
+// withHeader returns headers with name set to value, dropping entries whose
+// names differ only in case so the result has one value for the header.
+func withHeader(headers map[string]string, name, value string) map[string]string {
+	result := make(map[string]string, len(headers)+1)
+	for key, existing := range headers {
+		if !strings.EqualFold(key, name) {
+			result[key] = existing
+		}
+	}
+	result[name] = value
+	return result
+}
+
+func resolveSecretKey(ctx context.Context, kube client.Reader, namespace string, ref *corev1.SecretKeySelector) (string, error) {
+	if ref == nil {
+		return "", fmt.Errorf("secretKeyRef is required")
+	}
+	return resolveHeaderValue(ctx, kube, namespace, v1alpha3.ValueRef{
+		ValueFrom: &v1alpha3.ValueSource{Type: v1alpha3.SecretValueSource, Name: ref.Name, Key: ref.Key},
+	})
 }
 
 func resolveHeaderValue(ctx context.Context, kube client.Reader, namespace string, ref v1alpha3.ValueRef) (string, error) {

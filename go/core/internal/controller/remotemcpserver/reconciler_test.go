@@ -63,7 +63,7 @@ func (f *fakeCatalog) DeleteToolServer(_ context.Context, name, groupKind string
 	return nil
 }
 
-func (f *fakeDiscoverer) ListTools(_ context.Context, ref toolservice.MCPServerRef) ([]toolservice.MCPAppTool, error) {
+func (f *fakeDiscoverer) DiscoverTools(_ context.Context, ref toolservice.MCPServerRef) ([]toolservice.MCPAppTool, error) {
 	f.ref = ref
 	f.calls++
 	return f.tools, f.err
@@ -189,6 +189,7 @@ func TestReferencesDependency(t *testing.T) {
 		{Name: "Authorization", ValueFrom: &v1alpha3.ValueSource{Type: v1alpha3.SecretValueSource, Name: "auth", Key: "token"}},
 		{Name: "X-Config", ValueFrom: &v1alpha3.ValueSource{Type: v1alpha3.ConfigMapValueSource, Name: "headers", Key: "value"}},
 	}
+	server.Spec.Discovery = discoveryCredential()
 
 	tests := []struct {
 		name string
@@ -197,6 +198,8 @@ func TestReferencesDependency(t *testing.T) {
 	}{
 		{name: "header secret", obj: &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "auth"}}, want: true},
 		{name: "header ConfigMap", obj: &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "headers"}}, want: true},
+		{name: "discovery secret", obj: &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "discovery"}}, want: true},
+		{name: "ConfigMap named like the discovery secret", obj: &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "discovery"}}},
 		{name: "unrelated secret", obj: &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "other"}}},
 	}
 	for _, test := range tests {
@@ -258,7 +261,7 @@ func TestActorJWTDisablesGlobalDiscovery(t *testing.T) {
 	}
 	updated := getServer(t, kube, server)
 	condition := apiMeta.FindStatusCondition(updated.Status.Conditions, conditionAccepted)
-	if condition == nil || condition.Status != metav1.ConditionTrue || condition.Reason != "DiscoveryDisabled" || condition.Message != "Global tool discovery requires an executing Actor because actorJwt is enabled; agents resolve the tool list at run time" {
+	if condition == nil || condition.Status != metav1.ConditionTrue || condition.Reason != "DiscoveryDisabled" || condition.Message != "Global tool discovery requires an executing Actor or spec.discovery.authentication because actorJwt is enabled; agents resolve the tool list at run time" {
 		t.Fatalf("Accepted condition = %#v", condition)
 	}
 	if len(updated.Status.DiscoveredTools) != 0 {
@@ -267,4 +270,107 @@ func TestActorJWTDisablesGlobalDiscovery(t *testing.T) {
 	if len(catalog.tools) != 0 {
 		t.Fatal("stale tools must be cleared")
 	}
+}
+
+func TestReconcileDiscoveryCredentialGate(t *testing.T) {
+	disabled := []struct {
+		name      string
+		configure func(*v1alpha3.RemoteMCPServer)
+		message   string
+	}{
+		{
+			name: "Given a server with a discovery credential and the discovery opt-out label, when it is reconciled, assert that the label disables discovery",
+			configure: func(server *v1alpha3.RemoteMCPServer) {
+				server.Spec.TokenPassthrough = new(true)
+				server.Spec.Discovery = discoveryCredential()
+				server.Labels = map[string]string{consts.DiscoveryLabel: consts.DiscoveryDisabled}
+			},
+			message: "Global tool discovery is disabled by the kagent.dev/discovery label; agents resolve the tool list at run time",
+		},
+	}
+	for _, scenario := range disabled {
+		t.Run(scenario.name, func(t *testing.T) {
+			server := testServer()
+			scenario.configure(server)
+			server.Status.DiscoveredTools = []*v1alpha3.MCPTool{{Name: "stale", Description: "stale"}}
+			kube := testClient(t, server)
+			discoverer := &fakeDiscoverer{err: errors.New("the controller must not dial this server")}
+			catalog := &fakeCatalog{}
+
+			_, err := New(kube, discoverer, catalog).Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(server)})
+
+			if err != nil {
+				t.Fatalf("Reconcile() error = %v", err)
+			}
+			if discoverer.calls != 0 {
+				t.Fatalf("discovery calls = %d, want 0", discoverer.calls)
+			}
+			updated := getServer(t, kube, server)
+			condition := apiMeta.FindStatusCondition(updated.Status.Conditions, conditionAccepted)
+			if condition == nil || condition.Status != metav1.ConditionTrue || condition.Reason != "DiscoveryDisabled" || condition.Message != scenario.message {
+				t.Fatalf("Accepted condition = %#v", condition)
+			}
+			if len(updated.Status.DiscoveredTools) != 0 || len(catalog.tools) != 0 {
+				t.Fatalf("stale tools remain: status %#v, catalog %#v", updated.Status.DiscoveredTools, catalog.tools)
+			}
+		})
+	}
+
+	enabled := []struct {
+		name      string
+		configure func(*v1alpha3.RemoteMCPServer)
+	}{
+		{
+			name: "Given a tokenPassthrough server with a discovery credential, when it is reconciled, assert that its tools are published",
+			configure: func(server *v1alpha3.RemoteMCPServer) {
+				server.Spec.TokenPassthrough = new(true)
+				server.Spec.Discovery = discoveryCredential()
+			},
+		},
+		{
+			name: "Given an actorJwt server with a discovery credential, when it is reconciled, assert that its tools are published",
+			configure: func(server *v1alpha3.RemoteMCPServer) {
+				server.Spec.ActorJWT = &v1alpha3.ActorJWT{Audiences: []string{"mcp"}}
+				server.Spec.Discovery = discoveryCredential()
+			},
+		},
+		{
+			name:      "Given a tokenPassthrough server without a discovery credential, when it is reconciled, assert that anonymous discovery is still attempted",
+			configure: func(server *v1alpha3.RemoteMCPServer) { server.Spec.TokenPassthrough = new(true) },
+		},
+	}
+	for _, scenario := range enabled {
+		t.Run(scenario.name, func(t *testing.T) {
+			server := testServer()
+			scenario.configure(server)
+			kube := testClient(t, server)
+			discoverer := &fakeDiscoverer{tools: []toolservice.MCPAppTool{{Name: "echo", Description: "echo"}}}
+			catalog := &fakeCatalog{}
+
+			_, err := New(kube, discoverer, catalog).Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(server)})
+
+			if err != nil {
+				t.Fatalf("Reconcile() error = %v", err)
+			}
+			if discoverer.calls != 1 {
+				t.Fatalf("discovery calls = %d, want 1", discoverer.calls)
+			}
+			updated := getServer(t, kube, server)
+			condition := apiMeta.FindStatusCondition(updated.Status.Conditions, conditionAccepted)
+			if condition == nil || condition.Status != metav1.ConditionTrue || condition.Reason != "DiscoverySucceeded" {
+				t.Fatalf("Accepted condition = %#v", condition)
+			}
+			if len(updated.Status.DiscoveredTools) != 1 || updated.Status.DiscoveredTools[0].Name != "echo" || len(catalog.tools) != 1 {
+				t.Fatalf("published tools: status %#v, catalog %#v", updated.Status.DiscoveredTools, catalog.tools)
+			}
+		})
+	}
+}
+
+func discoveryCredential() *v1alpha3.RemoteMCPServerDiscovery {
+	return &v1alpha3.RemoteMCPServerDiscovery{Authentication: &v1alpha3.RemoteMCPServerDiscoveryAuthentication{
+		Header:       "Authorization",
+		Prefix:       new("Bearer "),
+		SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: "discovery"}, Key: "token"},
+	}}
 }

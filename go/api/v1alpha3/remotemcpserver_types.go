@@ -17,6 +17,7 @@ limitations under the License.
 package v1alpha3
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -59,10 +60,15 @@ type RemoteMCPServerSpec struct {
 	HeadersFrom []ValueRef `json:"headersFrom,omitempty"`
 	// TokenPassthrough forwards the bearer token from the incoming A2A request
 	// to this server as its Authorization header. Requests without a caller
-	// token fail. Controller tool discovery has no caller token, so servers that
-	// require one should disable discovery with the kagent.dev/discovery label.
+	// token fail. Controller tool discovery has no caller token: servers that
+	// require one should set discovery.authentication or disable discovery with
+	// the kagent.dev/discovery label.
 	// +optional
 	TokenPassthrough *bool `json:"tokenPassthrough,omitempty"`
+	// Discovery configures how the controller lists this server's tools for the
+	// global tool catalog. It never applies to agent runtime requests.
+	// +optional
+	Discovery *RemoteMCPServerDiscovery `json:"discovery,omitempty"`
 	// +optional
 	// +kubebuilder:default="30s"
 	// +kubebuilder:validation:XValidation:rule="duration(self) > duration('0s') && duration(self) <= duration('9223372036s')",message="timeout must be positive and at most 9223372036s"
@@ -86,6 +92,41 @@ type RemoteMCPServerSpec struct {
 	// Custom CA bundles are not supported. TLS must be unset for HTTP URLs.
 	// +optional
 	TLS *TLSConfig `json:"tls,omitempty"`
+}
+
+// RemoteMCPServerDiscovery configures controller tool discovery.
+type RemoteMCPServerDiscovery struct {
+	// Authentication is the credential the controller sends when it lists tools.
+	// It enables discovery for servers that use tokenPassthrough or actorJwt.
+	// Kagent cannot limit what the credential permits, so the server should
+	// accept it only for listing tools. Servers that filter tools per caller
+	// publish the list visible to this credential.
+	// +required
+	Authentication *RemoteMCPServerDiscoveryAuthentication `json:"authentication"`
+}
+
+// RemoteMCPServerDiscoveryAuthentication sets one request header from a Secret
+// in the RemoteMCPServer's namespace. It replaces any headersFrom entry with the
+// same name on discovery requests.
+type RemoteMCPServerDiscoveryAuthentication struct {
+	// Header is the request header carrying the credential, for example
+	// Authorization or X-API-Key.
+	// +required
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern=`^[!#$%&'*+.^_|~0-9A-Za-z-]+$`
+	// +kubebuilder:validation:XValidation:rule="!(self.lowerAscii() in ['host', 'connection', 'content-length', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'keep-alive', 'proxy-authorization', 'proxy-authenticate', 'cookie'])",message="this header cannot carry a discovery credential"
+	Header string `json:"header"`
+	// Prefix is prepended verbatim to the credential value, for example "Bearer ".
+	// Include any separating space. Omitted or empty means no prefix.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern=`^[^\x00-\x08\x0a-\x1f\x7f]*$`
+	Prefix *string `json:"prefix,omitempty"`
+	// SecretKeyRef selects a required key in the RemoteMCPServer's namespace.
+	// +required
+	// +kubebuilder:validation:XValidation:rule="has(self.name) && self.name != '' && self.key != ''",message="secretKeyRef requires a name and key"
+	// +kubebuilder:validation:XValidation:rule="!has(self.optional) || !self.optional",message="discovery credentials cannot be optional"
+	SecretKeyRef *corev1.SecretKeySelector `json:"secretKeyRef"`
 }
 
 // RemoteMCPServerStatus defines the observed state of RemoteMCPServer.
