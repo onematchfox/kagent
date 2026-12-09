@@ -84,6 +84,12 @@ func render(environ []string) (string, string) {
 	if skills := env["KAGENT_UI_BUILTIN_SKILLS"]; skills != "" {
 		fmt.Fprintf(&b, "  \"BUILTIN_SKILLS\": \"%s\",\n", jsonEscape(skills))
 	}
+	// Standard OpenTelemetry settings keep their own names; the UI propagates context as they say.
+	for _, name := range []string{"OTEL_SERVICE_NAME", "OTEL_PROPAGATORS"} {
+		if value := env[name]; value != "" {
+			fmt.Fprintf(&b, "  \"%s\": \"%s\",\n", name, jsonEscape(value))
+		}
+	}
 	for _, kv := range extensions {
 		name, value, _ := strings.Cut(kv, "=")
 		fmt.Fprintf(&b, "  \"%s\": \"%s\",\n", jsonEscape(name), jsonEscape(value))

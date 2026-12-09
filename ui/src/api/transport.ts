@@ -70,6 +70,7 @@ import {
   hasApiTransforms,
 } from "./extensionPoints";
 import type { OperationId } from "./operations";
+import { injectTelemetry } from "./telemetry";
 
 /**
  * Which operation a call belongs to, carried alongside it.
@@ -217,6 +218,12 @@ const transformInterceptor: Interceptor = (next) => async (request) => {
   return { ...response, message: body as typeof response.message };
 };
 
+// Sends the configured OpenTelemetry context, such as baggage service.name.
+const telemetryInterceptor: Interceptor = (next) => (request) => {
+  injectTelemetry(request.header);
+  return next(request);
+};
+
 // Generated A2A v1 clients do not negotiate the protocol version themselves.
 const a2aVersionInterceptor: Interceptor = (next) => (request) => {
   if (request.service.typeName === A2AService.typeName) {
@@ -233,7 +240,7 @@ const a2aVersionInterceptor: Interceptor = (next) => (request) => {
  * array read the way the request travels: the token is attached, and then a
  * deployment's own transforms see it already there and can replace it.
  */
-const API_INTERCEPTORS: Interceptor[] = [authInterceptor, transformInterceptor, a2aVersionInterceptor];
+const API_INTERCEPTORS: Interceptor[] = [telemetryInterceptor, authInterceptor, transformInterceptor, a2aVersionInterceptor];
 
 /** What an interceptor wraps: one call, in and out. Connect's `AnyFn` is internal. */
 type CallFn = (

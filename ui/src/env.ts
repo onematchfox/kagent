@@ -28,6 +28,10 @@ export interface EnvironmentVariables {
   BASE_PATH: string;
   /** JSON naming the skills image and the skills in it; read through `runtimeConfig`. */
   BUILTIN_SKILLS: string;
+  /** OpenTelemetry service name, sent as baggage `service.name` on API calls. */
+  OTEL_SERVICE_NAME: string;
+  /** OpenTelemetry propagators for API calls, as in any OpenTelemetry SDK. */
+  OTEL_PROPAGATORS: string;
 }
 
 /**
@@ -49,6 +53,8 @@ export const CORE_ENV_VARS = {
   ENABLE_MOCK_UI: "KAGENT_UI_ENABLE_MOCK",
   BASE_PATH: "KAGENT_UI_BASE_PATH",
   BUILTIN_SKILLS: "KAGENT_UI_BUILTIN_SKILLS",
+  OTEL_SERVICE_NAME: "OTEL_SERVICE_NAME",
+  OTEL_PROPAGATORS: "OTEL_PROPAGATORS",
 } as const satisfies Record<keyof EnvironmentVariables, string>;
 
 /**
@@ -63,6 +69,9 @@ export const ENV_DEFAULTS: EnvironmentVariables = {
   ENABLE_MOCK_UI: "false",
   BASE_PATH: "",
   BUILTIN_SKILLS: "",
+  OTEL_SERVICE_NAME: "",
+  // The OpenTelemetry specification's default.
+  OTEL_PROPAGATORS: "tracecontext,baggage",
 };
 
 declare global {

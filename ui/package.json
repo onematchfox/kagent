@@ -25,6 +25,8 @@
     "@connectrpc/connect-web": "2.3.0",
     "@emotion/react": "^11.14.0",
     "@monaco-editor/react": "^4.7.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/core": "^3.1.2",
     "antd": "^6.7.2",
     "chart.js": "^4.6.2",
     "date-fns": "^4.4.0",

@@ -169,3 +169,27 @@ func TestExtensionValues(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenTelemetrySettings(t *testing.T) {
+	settings := func(environ ...string) map[string]string {
+		t.Helper()
+		config, _ := render(environ)
+		body := strings.TrimSuffix(strings.TrimPrefix(config, "window.environmentVariables = "), ";\n")
+		var got map[string]string
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatalf("env-config.js is not a JSON object: %v\n%s", err, config)
+		}
+		return got
+	}
+
+	got := settings("OTEL_SERVICE_NAME=kagent-ui", "OTEL_PROPAGATORS=tracecontext,baggage")
+	if got["OTEL_SERVICE_NAME"] != "kagent-ui" || got["OTEL_PROPAGATORS"] != "tracecontext,baggage" {
+		t.Errorf("OTEL_SERVICE_NAME = %q, OTEL_PROPAGATORS = %q, want them passed through", got["OTEL_SERVICE_NAME"], got["OTEL_PROPAGATORS"])
+	}
+	unset := settings()
+	for _, name := range []string{"OTEL_SERVICE_NAME", "OTEL_PROPAGATORS"} {
+		if value, ok := unset[name]; ok {
+			t.Errorf("%s = %q when unset, want it absent", name, value)
+		}
+	}
+}
