@@ -153,12 +153,12 @@ tests:
   # ---------------------------------------------------------------------------
   # Streaming
   # ---------------------------------------------------------------------------
-  - it: should route a2a to the backend, not the removed node server
+  - it: should route a2a to the backend without its /a2a prefix, not the removed node server
     template: ui-nginx-configmap.yaml
     asserts:
       - matchRegex:
           path: data["nginx.conf"]
-          pattern: 'proxy_pass http://kagent_backend/a2a/;'
+          pattern: 'location /a2a/agents/ \{\n\s*proxy_pass http://kagent_backend/agents/;'
       - notMatchRegex:
           path: data["nginx.conf"]
           pattern: 'proxy_pass http://kagent_ui'
