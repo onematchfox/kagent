@@ -79,6 +79,12 @@ func render(environ []string) (string, string) {
 	fmt.Fprintf(&b, "  \"API_BASE_URL\": \"%s\",\n", jsonEscape(get("KAGENT_UI_API_BASE_URL", "/api")))
 	fmt.Fprintf(&b, "  \"SSO_REDIRECT_PATH\": \"%s\",\n", jsonEscape(get("KAGENT_UI_SSO_REDIRECT_PATH", "/oauth2/start")))
 	fmt.Fprintf(&b, "  \"STREAM_TIMEOUT_MS\": \"%s\",\n", timeout)
+	// Standard OpenTelemetry settings keep their own names; the UI propagates context as they say.
+	for _, name := range []string{"OTEL_SERVICE_NAME", "OTEL_PROPAGATORS"} {
+		if value := env[name]; value != "" {
+			fmt.Fprintf(&b, "  \"%s\": \"%s\",\n", name, jsonEscape(value))
+		}
+	}
 	for _, kv := range extensions {
 		name, value, _ := strings.Cut(kv, "=")
 		fmt.Fprintf(&b, "  \"%s\": \"%s\",\n", jsonEscape(name), jsonEscape(value))

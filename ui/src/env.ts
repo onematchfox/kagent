@@ -26,6 +26,10 @@ export interface EnvironmentVariables {
   ENABLE_MOCK_UI: string;
   /** Public path prefix the UI is served under, e.g. `/ui`; empty at the root. */
   BASE_PATH: string;
+  /** OpenTelemetry service name, sent as baggage `service.name` on API calls. */
+  OTEL_SERVICE_NAME: string;
+  /** OpenTelemetry propagators for API calls, as in any OpenTelemetry SDK. */
+  OTEL_PROPAGATORS: string;
 }
 
 /**
@@ -46,6 +50,8 @@ export const CORE_ENV_VARS = {
   STREAM_TIMEOUT_MS: "KAGENT_UI_STREAM_TIMEOUT_MS",
   ENABLE_MOCK_UI: "KAGENT_UI_ENABLE_MOCK",
   BASE_PATH: "KAGENT_UI_BASE_PATH",
+  OTEL_SERVICE_NAME: "OTEL_SERVICE_NAME",
+  OTEL_PROPAGATORS: "OTEL_PROPAGATORS",
 } as const satisfies Record<keyof EnvironmentVariables, string>;
 
 /**
@@ -59,6 +65,9 @@ export const ENV_DEFAULTS: EnvironmentVariables = {
   STREAM_TIMEOUT_MS: "1800000",
   ENABLE_MOCK_UI: "false",
   BASE_PATH: "",
+  OTEL_SERVICE_NAME: "",
+  // The OpenTelemetry specification's default.
+  OTEL_PROPAGATORS: "tracecontext,baggage",
 };
 
 declare global {
