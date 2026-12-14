@@ -222,6 +222,9 @@ config:
       disableBash: false
       # Disable built-in questions across ADK agents, including Shared subagents.
       disableAskUser: false
+      # Give Go ADK root agents create_share_link, which shares their Session read-only.
+      # Links start with shareLinkBaseUrl, which defaults to ui.externalUrl plus ui.basePath.
+      enableShareLink: false
     logging:
       level: info
     telemetry: {}
@@ -479,9 +482,8 @@ ui:
   annotations: {}
 
   # -- Public-facing base URL of the UI (e.g. https://kagent.example.com).
-  # When set, the controller injects KAGENT_UI_URL into agent pods so that
-  # share link tools return full clickable URLs instead of relative paths.
-  # @default -- "" (share tools return paths only)
+  # When set, create_share_link returns full URLs instead of paths.
+  # @default -- "" (share links are paths only)
   externalUrl: ""
   replicas: 1
   image:

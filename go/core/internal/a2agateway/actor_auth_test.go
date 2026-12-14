@@ -37,7 +37,7 @@ func TestHTTPActorA2AUsesSessionAuthorization(t *testing.T) {
 	verifier, err := substrate.NewActorJWTVerifier(t.Context(), issuer.URL, issuer.CAFile, substrate.RuntimeJWTAudience)
 	require.NoError(t, err)
 	provider := runtimeauth.NewProvider(&authimpl.InsecureAuthenticator{}, verifier, binding, issuer.URL)
-	policy := runtimeauth.NewAuthorizer(auth.NoopAuthorizer{}, binding)
+	policy := runtimeauth.NewAuthorizer(auth.NoopAuthorizer{}, binding, runtimeauth.ActorPolicy{})
 	runtime := &gatewayTestRuntime{task: store.task}
 	gateway := newTestGateway(store, policy, &gatewayTestDialer{client: gatewayTestClient(t, runtime)}, gatewayTestURL)
 	server := httptest.NewServer(NewHTTPHandler(gateway, provider, nil))

@@ -37,7 +37,7 @@ func TestActorPolicyDoesNotInheritOwnerPermissions(t *testing.T) {
 	require.NoError(t, err)
 	ctx := auth.AuthSessionTo(t.Context(), identity)
 	for _, users := range []auth.CollectionAuthorizer{auth.NoopAuthorizer{}, denyUsers{}} {
-		policy := runtimeauth.NewAuthorizer(users, store)
+		policy := runtimeauth.NewAuthorizer(users, store, runtimeauth.ActorPolicy{})
 		for _, test := range []struct {
 			name     string
 			verb     auth.Verb
@@ -55,6 +55,7 @@ func TestActorPolicyDoesNotInheritOwnerPermissions(t *testing.T) {
 			{"session collection", auth.VerbGet, auth.Resource{Type: "Session"}, true},
 			{"session list category", auth.VerbList, auth.Resource{Type: "Session"}, true},
 			{"session share administration", auth.VerbList, auth.Resource{Type: "Session", Name: store.session.Id + "/shares"}, false},
+			{"own session share without the share policy", auth.VerbCreate, auth.Resource{Type: "Session", Name: store.session.Id + "/shares"}, false},
 			{"other session", auth.VerbGet, auth.Resource{Type: "Session", Name: uuid.NewString()}, false},
 			{"new session", auth.VerbCreate, auth.Resource{Type: "Session"}, false},
 			{"all creators", auth.VerbGet, auth.Resource{Type: "SessionAllCreators"}, false},
@@ -87,7 +88,7 @@ func TestActorPolicyDoesNotInheritOwnerPermissions(t *testing.T) {
 		require.Equal(t, authorization.ScopeNone, scope.Kind)
 	}
 
-	policy := runtimeauth.NewAuthorizer(denyUsers{}, store)
+	policy := runtimeauth.NewAuthorizer(denyUsers{}, store, runtimeauth.ActorPolicy{})
 	user, err := provider.Authenticate(t.Context(), http.Header{"X-User-Id": {"owner"}}, nil)
 	require.NoError(t, err)
 	require.EqualError(t, policy.Check(auth.AuthSessionTo(t.Context(), user), user.Principal(), auth.VerbGet, auth.Resource{Type: "Session", Name: store.session.Id}), "user denied")
@@ -95,4 +96,38 @@ func TestActorPolicyDoesNotInheritOwnerPermissions(t *testing.T) {
 	require.Error(t, policy.Check(ctx, identity.Principal(), auth.VerbGet, auth.Resource{Type: "Session", Name: store.session.Id}))
 	_, err = policy.Scope(ctx, identity.Principal(), auth.VerbList, "Agent")
 	require.Error(t, err)
+}
+
+func TestActorSharePolicy(t *testing.T) {
+	issuer := jwttest.New(t)
+	verifier, err := substrate.NewActorJWTVerifier(t.Context(), issuer.URL, issuer.CAFile, substrate.RuntimeJWTAudience)
+	require.NoError(t, err)
+	store := newBinding()
+	provider := runtimeauth.NewProvider(&authimpl.InsecureAuthenticator{}, verifier, store, issuer.URL)
+	identity, err := provider.Authenticate(t.Context(), http.Header{"Authorization": {"Bearer " + issuer.Token(t, issuer.Claims("team-a", substrate.ActorName(store.session.Id), store.actorUID))}}, nil)
+	require.NoError(t, err)
+	ctx := auth.AuthSessionTo(t.Context(), identity)
+	policy := runtimeauth.NewAuthorizer(denyUsers{}, store, runtimeauth.ActorPolicy{ShareOwnSession: true})
+
+	scenarios := []struct {
+		name     string
+		verb     auth.Verb
+		resource auth.Resource
+		allowed  bool
+	}{
+		{"Given the share policy, when an Actor shares its own Session, assert that it is allowed", auth.VerbCreate, auth.Resource{Type: "Session", Name: store.session.Id + "/shares"}, true},
+		{"Given the share policy, when an Actor shares another Session, assert that it is denied", auth.VerbCreate, auth.Resource{Type: "Session", Name: uuid.NewString() + "/shares"}, false},
+		{"Given the share policy, when an Actor lists its Session's shares, assert that it is denied", auth.VerbList, auth.Resource{Type: "Session", Name: store.session.Id + "/shares"}, false},
+		{"Given the share policy, when an Actor revokes a share, assert that it is denied", auth.VerbDelete, auth.Resource{Type: "Session", Name: store.session.Id + "/shares"}, false},
+	}
+	for _, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) {
+			err := policy.Check(ctx, identity.Principal(), scenario.verb, scenario.resource)
+			if scenario.allowed {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
 }

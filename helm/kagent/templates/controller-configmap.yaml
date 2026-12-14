@@ -25,6 +25,13 @@
 {{- if not (hasKey $config.push "issuer") -}}
 {{- $_ := set $config.push "issuer" (coalesce (ternary .Values.ui.externalUrl "" .Values.ui.enabled) $config.gateway.publicUrl | trimSuffix "/") -}}
 {{- end -}}
+{{- $builtinTools := $config.runtimeDefaults.builtinTools | default dict -}}
+{{- if and $builtinTools.enableShareLink (not $builtinTools.shareLinkBaseUrl) .Values.ui.enabled -}}
+{{- $externalUrl := .Values.ui.externalUrl | default "" | trimSuffix "/" -}}
+{{- $uiBasePath := .Values.ui.basePath | default "" | trimSuffix "/" -}}
+{{- $shareBase := ternary $externalUrl (print $externalUrl $uiBasePath) (hasSuffix $uiBasePath $externalUrl) -}}
+{{- with $shareBase -}}{{- $_ := set $builtinTools "shareLinkBaseUrl" . -}}{{- end -}}
+{{- end -}}
 {{- if not (include "kagent.controller.metricsEnabled" .) -}}
 {{- $_ := set $config.metrics "bindAddress" "0" -}}
 {{- end -}}

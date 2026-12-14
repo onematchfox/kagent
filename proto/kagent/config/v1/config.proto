@@ -396,6 +396,12 @@ message BuiltinToolsConfig {
   bool disable_bash = 3;
   // Omitted or false keeps the built-in question tool enabled.
   bool disable_ask_user = 4;
+  // Adds create_share_link, which shares the current Session read-only.
+  bool enable_share_link = 5;
+  // UI URL or path, including any base path, that share links start with.
+  string share_link_base_url = 6 [(buf.validate.field).string = {
+    pattern: "^$|^https?://[^/?#]+(/[^?#]*)?$|^/[^?#]*$"
+  }];
 }
 
 message TokenPropagationConfig {

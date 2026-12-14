@@ -145,7 +145,7 @@ func TestRuntimeTaskStoreThroughGRPC(t *testing.T) {
 	require.NoError(t, err)
 	runtimeToken := "Bearer " + issuer.Token(t, issuer.Claims("team-a", substrate.ActorName(id), "actor-uid"))
 	memories := &runtimeMemoryStore{Client: store.Client}
-	policy := runtimeauth.NewAuthorizer(auth.NoopAuthorizer{}, store)
+	policy := runtimeauth.NewAuthorizer(auth.NoopAuthorizer{}, store, runtimeauth.ActorPolicy{})
 	server, err := New(Config{
 		Listener: listener, SystemService: testSystemService(),
 		Authenticator:    runtimeauth.NewProvider(&authimpl.InsecureAuthenticator{}, verifier, store, issuer.URL),

@@ -17,6 +17,8 @@ import (
 	"github.com/kagent-dev/kagent/go/adk/pkg/controllerclient"
 	kagentmemory "github.com/kagent-dev/kagent/go/adk/pkg/memory"
 	"github.com/kagent-dev/kagent/go/adk/pkg/sts"
+	"github.com/kagent-dev/kagent/go/adk/pkg/tools"
+	apia2a "github.com/kagent-dev/kagent/go/api/a2a"
 	configv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/config/v1"
 	"github.com/kagent-dev/kagent/go/pkg/logging"
 )
@@ -47,6 +49,18 @@ func CreateRunnerConfig(
 			return runner.Config{}, fmt.Errorf("failed to create save_memory tool: %w", err)
 		}
 		extraTools = append(extraTools, saveTool)
+	}
+
+	builtinTools := runtimeconfig.ProcessConfig(config).GetBuiltinTools()
+	switch {
+	case builtinTools.GetEnableShareLink() && controllerClient == nil:
+		log.WarnContext(ctx, "omitting create_share_link: no controller client")
+	case builtinTools.GetEnableShareLink():
+		shareTool, err := tools.NewCreateShareLinkTool(controllerClient, apia2a.RuntimeIdentityPath, builtinTools.GetShareLinkBaseUrl())
+		if err != nil {
+			return runner.Config{}, fmt.Errorf("failed to create create_share_link tool: %w", err)
+		}
+		extraTools = append(extraTools, shareTool)
 	}
 
 	stsPlugin, err := buildTokenPropagationPlugin(ctx, log, runtimeconfig.ProcessConfig(config).TokenPropagation)

@@ -344,7 +344,9 @@ func Run(ctx context.Context, input *configv1.ControllerConfig, opts Options) er
 		authenticator = authimpl.NewServiceAccountProvider(authenticator, reviewer.TokenReviews(), machine.GetAuthority())
 	}
 	authenticator = runtimeauth.NewProvider(authenticator, actorVerifier, store, cfg.GetSubstrate().GetActorJwtIssuer())
-	authorizer = runtimeauth.NewAuthorizer(authorizer, store)
+	authorizer = runtimeauth.NewAuthorizer(authorizer, store, runtimeauth.ActorPolicy{
+		ShareOwnSession: cfg.GetRuntimeDefaults().GetBuiltinTools().GetEnableShareLink(),
+	})
 	resourceNamespace := cfg.GetKubernetes().GetNamespace()
 	models := modelservice.NewService(manager.GetClient(), authorizer, resourceNamespace)
 	tools := toolservice.NewService(manager.GetClient(), store, authorizer, resourceNamespace, mcpClient)

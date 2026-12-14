@@ -11,14 +11,22 @@ import (
 // Authorizer keeps the default actor policy separate from configured user
 // permissions. Resource checks apply equally to HTTP, MCP, and gRPC callers.
 type Authorizer struct {
-	users auth.CollectionAuthorizer
-	store SessionStore
+	users  auth.CollectionAuthorizer
+	store  SessionStore
+	policy ActorPolicy
+}
+
+// ActorPolicy holds the Actor permissions that depend on controller configuration.
+type ActorPolicy struct {
+	// ShareOwnSession lets an Actor create read-only shares of its own Session,
+	// for the create_share_link built-in tool.
+	ShareOwnSession bool
 }
 
 var _ auth.CollectionAuthorizer = (*Authorizer)(nil)
 
-func NewAuthorizer(users auth.CollectionAuthorizer, store SessionStore) *Authorizer {
-	return &Authorizer{users: users, store: store}
+func NewAuthorizer(users auth.CollectionAuthorizer, store SessionStore, policy ActorPolicy) *Authorizer {
+	return &Authorizer{users: users, store: store, policy: policy}
 }
 
 func (a *Authorizer) Check(ctx context.Context, principal auth.Principal, verb auth.Verb, resource auth.Resource) error {
@@ -41,6 +49,10 @@ func (a *Authorizer) Check(ctx context.Context, principal auth.Principal, verb a
 			return nil
 		}
 		if resource.Name == session.Id && (verb == auth.VerbGet || verb == auth.VerbCreate || verb == auth.VerbUpdate) {
+			return nil
+		}
+		// The Session's creator owns a share an Actor creates.
+		if a.policy.ShareOwnSession && resource.Name == session.Id+"/shares" && verb == auth.VerbCreate {
 			return nil
 		}
 	case "Memory":

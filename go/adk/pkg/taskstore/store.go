@@ -6,17 +6,13 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2apb/v1/pbconv"
 	sdktaskstore "github.com/a2aproject/a2a-go/v2/a2asrv/taskstore"
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/kagent-dev/kagent/go/adk/pkg/controllerclient"
@@ -49,32 +45,11 @@ func New(client *controllerclient.Client, identityPath string) *Store {
 }
 
 func (s *Store) sessionID() (string, error) {
-	identity, err := os.ReadFile(s.identityPath)
-	if err != nil {
-		return "", fmt.Errorf("read runtime identity: %w", err)
-	}
-	id, ok := strings.CutPrefix(strings.TrimSpace(string(identity)), "session-")
-	if !ok {
-		return "", fmt.Errorf("unexpected runtime actor name")
-	}
-	if _, err := uuid.Parse(id); err != nil {
-		return "", fmt.Errorf("invalid runtime session identity: %w", err)
-	}
-	return id, nil
+	return controllerclient.RuntimeSessionID(s.identityPath)
 }
 
 func (s *Store) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := s.client.CallContext(ctx, "")
-	md, _ := metadata.FromOutgoingContext(ctx)
-	md = md.Copy()
-	md.Delete("authorization")
-	md.Delete("x-user-id")
-	md.Delete("x-agent-name")
-	md.Delete("x-share-token")
-	// Substrate replaces this placeholder with the calling Actor's JWT, including
-	// after a restore or fork. No credential is kept in the runtime snapshot.
-	md.Set("authorization", "Bearer placeholder")
-	return metadata.NewOutgoingContext(ctx, md), cancel
+	return s.client.ActorCallContext(ctx)
 }
 
 // Create persists the SDK's initial task and returns its committed version.

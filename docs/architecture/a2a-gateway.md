@@ -235,8 +235,10 @@ Services authorize resources through `auth.Authorizer` / `CollectionAuthorizer`.
 The default actor policy permits reading its own Agent, listing only that Agent,
 and reading, sending to, or updating its existing Session. Session collections
 filter out every other session before pagination, including sessions for the same
-agent and owner. Creating or deleting sessions, using shares, and access to other
-protected resources are denied. Namespace inventory requires the
+agent and owner. With `runtime_defaults.builtin_tools.enable_share_link`, an actor
+may also create shares of its own Session, which belong to the Session's creator.
+Creating or deleting sessions, using, listing or revoking shares, and access to
+other protected resources are denied. Namespace inventory requires the
 `SystemNamespaces` capability and is denied to actors. Static APIs without protected resources remain
 available after authentication. Unconfigured gRPC methods remain denied.
 

@@ -1982,8 +1982,12 @@ type BuiltinToolsConfig struct {
 	DisableBash       bool                   `protobuf:"varint,3,opt,name=disable_bash,json=disableBash,proto3" json:"disable_bash,omitempty"`
 	// Omitted or false keeps the built-in question tool enabled.
 	DisableAskUser bool `protobuf:"varint,4,opt,name=disable_ask_user,json=disableAskUser,proto3" json:"disable_ask_user,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Adds create_share_link, which shares the current Session read-only.
+	EnableShareLink bool `protobuf:"varint,5,opt,name=enable_share_link,json=enableShareLink,proto3" json:"enable_share_link,omitempty"`
+	// UI URL or path, including any base path, that share links start with.
+	ShareLinkBaseUrl string `protobuf:"bytes,6,opt,name=share_link_base_url,json=shareLinkBaseUrl,proto3" json:"share_link_base_url,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *BuiltinToolsConfig) Reset() {
@@ -2042,6 +2046,20 @@ func (x *BuiltinToolsConfig) GetDisableAskUser() bool {
 		return x.DisableAskUser
 	}
 	return false
+}
+
+func (x *BuiltinToolsConfig) GetEnableShareLink() bool {
+	if x != nil {
+		return x.EnableShareLink
+	}
+	return false
+}
+
+func (x *BuiltinToolsConfig) GetShareLinkBaseUrl() string {
+	if x != nil {
+		return x.ShareLinkBaseUrl
+	}
+	return ""
 }
 
 type TokenPropagationConfig struct {
@@ -2344,12 +2362,14 @@ const file_kagent_config_v1_config_proto_rawDesc = "" +
 	"\f_gateway_urlB\x15\n" +
 	"\x13_max_content_lengthB\x06\n" +
 	"\x04_cpuB\t\n" +
-	"\a_memory\"\xb7\x01\n" +
+	"\a_memory\"\xc4\x02\n" +
 	"\x12BuiltinToolsConfig\x12.\n" +
 	"\x13disable_file_search\x18\x01 \x01(\bR\x11disableFileSearch\x12$\n" +
 	"\x0ebash_venv_path\x18\x02 \x01(\tR\fbashVenvPath\x12!\n" +
 	"\fdisable_bash\x18\x03 \x01(\bR\vdisableBash\x12(\n" +
-	"\x10disable_ask_user\x18\x04 \x01(\bR\x0edisableAskUser\"\x8e\x02\n" +
+	"\x10disable_ask_user\x18\x04 \x01(\bR\x0edisableAskUser\x12*\n" +
+	"\x11enable_share_link\x18\x05 \x01(\bR\x0fenableShareLink\x12_\n" +
+	"\x13share_link_base_url\x18\x06 \x01(\tB0\xbaH-r+2)^$|^https?://[^/?#]+(/[^?#]*)?$|^/[^?#]*$R\x10shareLinkBaseUrl\"\x8e\x02\n" +
 	"\x16TokenPropagationConfig\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12M\n" +
 	"\x12sts_well_known_uri\x18\x02 \x01(\tB\x1b\xbaH\x18r\x162\x11^https?://[^/?#]+\x88\x01\x01H\x00R\x0fstsWellKnownUri\x88\x01\x01\x129\n" +

@@ -113,7 +113,7 @@ func TestHumanMemoryPermissionsAndPartitionsThroughGeneratedClient(t *testing.T)
 	require.NoError(t, err)
 	connection := newConfigurationConnection(t, nil, func(config *Config) {
 		config.Authenticator = runtimeauth.NewProvider(authimpl.NewProxyAuthenticator("sub"), verifier, store, issuer.URL)
-		config.MemoryService = memorysvc.NewService(store, runtimeauth.NewAuthorizer(policy, store))
+		config.MemoryService = memorysvc.NewService(store, runtimeauth.NewAuthorizer(policy, store, runtimeauth.ActorPolicy{}))
 		config.ShareStore = &testShareStore{sessionShare: &apiv1.SessionShare{SessionId: testSessionID.String()}, ownerUserID: "alice"}
 	})
 	client := runtimev1.NewMemoryServiceClient(connection)
@@ -184,7 +184,7 @@ func TestRuntimeMemoryUsesAcceptedActorBindingInsteadOfHumanClaims(t *testing.T)
 	require.NoError(t, err)
 	connection := newConfigurationConnection(t, nil, func(config *Config) {
 		config.Authenticator = runtimeauth.NewProvider(authimpl.NewProxyAuthenticator("sub"), verifier, store, issuer.URL)
-		config.MemoryService = memorysvc.NewService(store, runtimeauth.NewAuthorizer(policy, store))
+		config.MemoryService = memorysvc.NewService(store, runtimeauth.NewAuthorizer(policy, store, runtimeauth.ActorPolicy{}))
 	})
 	client := runtimev1.NewMemoryServiceClient(connection)
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))

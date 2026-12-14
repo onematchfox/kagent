@@ -29,6 +29,63 @@ tests:
           path: data["controller.yaml"]
           pattern: 'disableFileSearch: true'
 
+  - it: starts share links with the UI's external URL
+    template: controller-configmap.yaml
+    set:
+      config.runtimeDefaults.builtinTools.enableShareLink: true
+      ui.externalUrl: https://kagent.example.com/
+    asserts:
+      - matchRegex:
+          path: data["controller.yaml"]
+          pattern: 'enableShareLink: true'
+      - matchRegex:
+          path: data["controller.yaml"]
+          pattern: 'shareLinkBaseUrl: https://kagent.example.com\n'
+
+  - it: adds the UI base path to share links
+    template: controller-configmap.yaml
+    set:
+      config.runtimeDefaults.builtinTools.enableShareLink: true
+      ui.externalUrl: https://kagent.example.com
+      ui.basePath: /ui/
+    asserts:
+      - matchRegex:
+          path: data["controller.yaml"]
+          pattern: 'shareLinkBaseUrl: https://kagent.example.com/ui\n'
+
+  - it: starts share links with the UI base path when there is no external URL
+    template: controller-configmap.yaml
+    set:
+      config.runtimeDefaults.builtinTools.enableShareLink: true
+      ui.basePath: /ui
+    asserts:
+      - matchRegex:
+          path: data["controller.yaml"]
+          pattern: 'shareLinkBaseUrl: /ui\n'
+
+  - it: keeps an explicit share link base URL
+    template: controller-configmap.yaml
+    set:
+      config.runtimeDefaults.builtinTools.enableShareLink: true
+      config.runtimeDefaults.builtinTools.shareLinkBaseUrl: https://share.example.com
+      ui.externalUrl: https://kagent.example.com
+    asserts:
+      - matchRegex:
+          path: data["controller.yaml"]
+          pattern: 'shareLinkBaseUrl: https://share.example.com'
+
+  - it: leaves share links off by default
+    template: controller-configmap.yaml
+    set:
+      ui.externalUrl: https://kagent.example.com
+    asserts:
+      - matchRegex:
+          path: data["controller.yaml"]
+          pattern: 'enableShareLink: false'
+      - notMatchRegex:
+          path: data["controller.yaml"]
+          pattern: 'shareLinkBaseUrl'
+
   - it: uses full service DNS names for runtime egress
     template: controller-configmap.yaml
     set:

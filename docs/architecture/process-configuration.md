@@ -232,7 +232,8 @@ the same `TelemetryConfig` as controller settings (including protobuf durations)
 An absent request size limit uses the runtime default; zero means unlimited.
 
 Built-in tool settings live under `runtime.builtin_tools`:
-`disable_file_search`, `bash_venv_path`, `disable_bash`, and `disable_ask_user`.
+`disable_file_search`, `bash_venv_path`, `disable_bash`, `disable_ask_user`,
+`enable_share_link`, and `share_link_base_url`.
 This replaces the former `runtime.skill_tools` block
 (Helm: `config.runtimeDefaults.builtinTools`).
 Replace the former `file_search_tools` flag with `disable_file_search`, reversing
@@ -254,6 +255,18 @@ defaults to `false`; for controller-managed runtimes, use
 `config.runtimeDefaults.builtinTools.disableAskUser: true` in Helm values.
 See [Configuring built-in questions](human-in-the-loop.md#configuring-built-in-questions)
 for scope and limitations.
+Set `runtime.builtin_tools.enable_share_link` to `true` to give Go ADK root
+agents `create_share_link`, which creates a read-only share of the agent's Session
+and returns its UI link. Shared subagents, the Python ADK, and the Claude and
+Codex harnesses do not offer the tool. The runtime calls the controller as its
+Actor; the controller lets Actors share their own Session only while this
+setting is on, and the share belongs to the Session's creator. Shares from the
+tool do not expire unless `sessions.share_max_ttl` is set; they are deleted with
+their Session. Links start with `share_link_base_url`, a URL or path that
+includes any UI base path; when it is empty the tool returns the link's path.
+For controller-managed runtimes, set
+`config.runtimeDefaults.builtinTools.enableShareLink: true` in Helm values; the
+base URL defaults to `ui.externalUrl` followed by `ui.basePath`.
 
 Python integrations load this document with `KAgentConfig.from_file()` or receive
 an explicit generated `RuntimeConfig`. Python ADK loads the full document with

@@ -5,9 +5,12 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net/url"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/kagent-dev/kagent/go/adk/pkg/auth"
 	"github.com/kagent-dev/kagent/go/api/client"
+	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	runtimev1 "github.com/kagent-dev/kagent/go/api/gen/kagent/runtime/v1"
 )
 
@@ -45,6 +49,7 @@ type Client struct {
 	tokenProvider    TokenProvider
 	memoryService    runtimev1.MemoryServiceClient
 	taskStoreService runtimev1.TaskStoreServiceClient
+	sessionService   apiv1.SessionServiceClient
 	closeOnce        sync.Once
 	closeErr         error
 }
@@ -93,6 +98,7 @@ func New(config Config) (*Client, error) {
 		tokenProvider:    config.TokenProvider,
 		memoryService:    runtimev1.NewMemoryServiceClient(connection),
 		taskStoreService: runtimev1.NewTaskStoreServiceClient(connection),
+		sessionService:   apiv1.NewSessionServiceClient(connection),
 	}, nil
 }
 
@@ -120,6 +126,10 @@ func (client *Client) MemoryService() runtimev1.MemoryServiceClient {
 
 func (client *Client) TaskStoreService() runtimev1.TaskStoreServiceClient {
 	return client.taskStoreService
+}
+
+func (client *Client) SessionService() apiv1.SessionServiceClient {
+	return client.sessionService
 }
 
 func (client *Client) MaxMessageBytes() int {
@@ -151,6 +161,37 @@ func (client *Client) CallContext(ctx context.Context, userID string) (context.C
 		return ctx, func() {}
 	}
 	return context.WithTimeout(ctx, client.timeout)
+}
+
+// ActorCallContext authenticates a call as this runtime's Actor rather than a user.
+func (client *Client) ActorCallContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := client.CallContext(ctx, "")
+	md, _ := metadata.FromOutgoingContext(ctx)
+	md = md.Copy()
+	md.Delete("authorization")
+	md.Delete("x-user-id")
+	md.Delete("x-agent-name")
+	md.Delete("x-share-token")
+	// Substrate replaces this placeholder with the calling Actor's JWT, including
+	// after a restore or fork. No credential is kept in the runtime snapshot.
+	md.Set("authorization", "Bearer placeholder")
+	return metadata.NewOutgoingContext(ctx, md), cancel
+}
+
+// RuntimeSessionID reads the kagent Session this runtime serves from its Actor name.
+func RuntimeSessionID(identityPath string) (string, error) {
+	identity, err := os.ReadFile(identityPath)
+	if err != nil {
+		return "", fmt.Errorf("read runtime identity: %w", err)
+	}
+	id, ok := strings.CutPrefix(strings.TrimSpace(string(identity)), "session-")
+	if !ok {
+		return "", fmt.Errorf("unexpected runtime actor name")
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return "", fmt.Errorf("invalid runtime session identity: %w", err)
+	}
+	return id, nil
 }
 
 func (client *Client) Close() error {
