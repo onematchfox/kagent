@@ -525,7 +525,7 @@ export function AgentTemplateForm({
         {/* Tools — sub-agents */}
         <Form.Item
           label="Tools from other agent templates"
-          extra="Exposes another template in this namespace as a tool this one can route work to. The description is what tells the parent when to use it, so the CRD requires it."
+          extra="Exposes another template in this namespace as a tool this one can route work to. The description is what tells the parent when to use it, so the CRD requires it. Select Return result to parent to let the specialist return its answer and the parent continue; when cleared, the parent hands the conversation over to the specialist."
         >
           <Space orientation="vertical" size={8} css={{ display: "flex" }}>
             {readOnly && draft.subAgentTools.length === 0
@@ -580,6 +580,17 @@ export function AgentTemplateForm({
                     }
                   />
                 )}
+                <Checkbox
+                  checked={Boolean(tool.returnResultToParent)}
+                  disabled={readOnly}
+                  onChange={(event) => {
+                    const next = [...draft.subAgentTools];
+                    next[index] = { ...next[index], returnResultToParent: event.target.checked };
+                    set("subAgentTools", next);
+                  }}
+                >
+                  Return result to parent
+                </Checkbox>
               </Space>
             ))}
             {readOnly ? null : (

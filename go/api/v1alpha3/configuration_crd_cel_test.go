@@ -355,6 +355,23 @@ func TestConfigurationCRDValidation(t *testing.T) {
 			object: unstructuredStrictTemplate(namespace, "strict-true-schema-from", true, nil, &ConfigMapKeyReference{Name: "schemas", Key: "output.json"}),
 		},
 		{
+			name:   "AgentTemplate accepts an AsTool subagent",
+			object: subAgentTemplate(namespace, "subagent-call", SubAgentModeAsTool),
+		},
+		{
+			name:   "AgentTemplate accepts a Handoff subagent",
+			object: subAgentTemplate(namespace, "subagent-handoff", SubAgentModeHandoff),
+		},
+		{
+			name:   "AgentTemplate accepts a subagent without mode",
+			object: subAgentTemplate(namespace, "subagent-default", ""),
+		},
+		{
+			name:       "AgentTemplate rejects an unknown subagent mode",
+			object:     subAgentTemplate(namespace, "subagent-isolated", SubAgentMode("Isolated")),
+			wantReject: "Unsupported value",
+		},
+		{
 			name: "AgentTemplate rejects unsupported MCP server kind",
 			object: validAgentTemplate(namespace, "unsupported-mcp-kind", []ToolBinding{{
 				MCP: &MCPToolBinding{Server: corev1.TypedObjectReference{Kind: "Service", Name: "tools"}},
@@ -629,6 +646,12 @@ func validAgentTemplate(namespace, name string, tools []ToolBinding) *AgentTempl
 			Tools:       tools,
 		},
 	}
+}
+
+func subAgentTemplate(namespace, name string, mode SubAgentMode) *AgentTemplate {
+	return validAgentTemplate(namespace, name, []ToolBinding{{SubAgent: &SubAgentToolBinding{
+		Name: "reviewer", Description: "Reviews work.", TemplateRef: &corev1.LocalObjectReference{Name: "reviewer"}, Mode: mode,
+	}}})
 }
 
 func unstructuredStrictTemplate(namespace, name string, strict bool, schema *apiextensionsv1.JSON, schemaFrom *ConfigMapKeyReference) ctrlclient.Object {
