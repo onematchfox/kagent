@@ -211,7 +211,7 @@ type AgentTemplateSpec struct {
 	// +optional
 	SystemPromptFrom *ConfigMapKeyReference `json:"systemPromptFrom,omitempty"`
 	// OutputSchema constrains successful terminal output when this template is
-	// compiled as the root agent.
+	// compiled as the root agent or bound as an AsTool subagent.
 	// +optional
 	// +kubebuilder:validation:Type=object
 	// +kubebuilder:pruning:PreserveUnknownFields

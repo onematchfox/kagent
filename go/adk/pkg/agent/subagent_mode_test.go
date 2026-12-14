@@ -289,3 +289,71 @@ func TestCalledSubagentPropagatesCallerToMCP(t *testing.T) {
 	}
 	require.NotContains(t, warnings.String(), "no valid cached STS token")
 }
+
+func TestAsToolSubAgentReturnsStructuredOutput(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var childFormat map[string]any
+	var toolResult string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			chatRequest
+			ResponseFormat map[string]any `json:"response_format"`
+			Stream         bool           `json:"stream"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode model request: %v", err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		message := map[string]any{"role": "assistant"}
+		finish := "stop"
+		mu.Lock()
+		switch last := req.Messages[len(req.Messages)-1]; {
+		case req.Model == "child-model":
+			childFormat = req.ResponseFormat
+			message["content"] = `{"verdict":"pass"}`
+		case last.Role == "tool":
+			toolResult = fmt.Sprint(last.Content)
+			message["content"] = "The review passed."
+		default:
+			message["tool_calls"] = []map[string]any{{"id": "call-1", "type": "function", "function": map[string]any{"name": "reviewer", "arguments": `{"request":"check the plan"}`}}}
+			finish = "tool_calls"
+		}
+		mu.Unlock()
+		if req.Stream {
+			// AgentTool runs the child with SSE streaming.
+			w.Header().Set("Content-Type", "text/event-stream")
+			for _, chunk := range []map[string]any{
+				{"index": 0, "delta": message},
+				{"index": 0, "delta": map[string]any{}, "finish_reason": finish},
+			} {
+				data, _ := json.Marshal(map[string]any{"id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 0, "model": req.Model, "choices": []map[string]any{chunk}})
+				fmt.Fprintf(w, "data: %s\n\n", data)
+			}
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "chatcmpl-1", "object": "chat.completion", "created": 0, "model": req.Model,
+			"choices": []map[string]any{{"index": 0, "message": message, "finish_reason": finish}},
+		})
+	}))
+	defer server.Close()
+	config := modeConfig(server.URL, configv1.ADKAgentMode_ADK_AGENT_MODE_AS_TOOL)
+	config.Agent.SubAgents[0].Output = &configv1.ADKOutputConfig{
+		JsonSchema: []byte(`{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","fail"]}},"required":["verdict"]}`),
+	}
+	root, err := CreateGoogleADKAgent(ctx, config, "parent", nil)
+	require.NoError(t, err)
+
+	runParent(t, ctx, root, "Review the plan.")
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, "json_schema", childFormat["type"], "the child's model request carries its schema")
+	require.JSONEq(t, `{"verdict":"pass"}`, toolResult, "the parent receives the validated object, not wrapped text")
+}

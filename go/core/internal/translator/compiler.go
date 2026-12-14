@@ -92,6 +92,8 @@ type AgentInputBinding struct {
 	Description string
 	Mode        v1alpha3.SubAgentMode
 	Agent       *AgentInput
+	// OutputSchema is set only for AsTool, whose result returns to the parent.
+	OutputSchema *ResolvedOutputSchema
 }
 
 // NewCompiler constructs the runtime compiler.
@@ -321,7 +323,17 @@ func (c *Compiler) buildInputs(ctx context.Context, tree *resolvedTemplateTree) 
 			if err := validateSubAgentMode(harnessType(tree.Harness), binding.Name, binding.Mode, input, child); err != nil {
 				return nil, err
 			}
-			input.Shared = append(input.Shared, AgentInputBinding{Name: binding.Name, Description: binding.Description, Mode: binding.Mode, Agent: child})
+			var outputSchema *ResolvedOutputSchema
+			if binding.Mode == v1alpha3.SubAgentModeAsTool {
+				outputSchema, err = c.resolveOutputSchema(ctx, child.Template)
+				if err != nil {
+					return nil, err
+				}
+				if outputSchema != nil && harnessType(tree.Harness) != HarnessTypeKagent {
+					return nil, NewValidationError("subagent %q has an output schema, which Harness runtime %q does not support", binding.Name, harnessType(tree.Harness))
+				}
+			}
+			input.Shared = append(input.Shared, AgentInputBinding{Name: binding.Name, Description: binding.Description, Mode: binding.Mode, Agent: child, OutputSchema: outputSchema})
 		}
 		return input, nil
 	}

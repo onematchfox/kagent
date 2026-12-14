@@ -151,6 +151,9 @@ func (c *Builder) compileAgent(ctx context.Context, input *translator.AgentInput
 		if binding.Mode == v1alpha3.SubAgentModeAsTool {
 			child.Config.Mode = configv1.ADKAgentMode_ADK_AGENT_MODE_AS_TOOL
 		}
+		if err := applyOutputSchema(child.Config, binding.OutputSchema); err != nil {
+			return nil, fmt.Errorf("subagent %q: %w", binding.Name, err)
+		}
 		cfg.SubAgents = append(cfg.SubAgents, child.Config)
 		result.MCPTools = append(result.MCPTools, child.MCPTools...)
 		result.Models = append(result.Models, child.Models...)

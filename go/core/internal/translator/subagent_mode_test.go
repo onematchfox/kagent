@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"istio.io/istio/pkg/kube/krt"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	runtimeconfig "github.com/kagent-dev/kagent/go/adk/pkg/config"
@@ -210,4 +211,66 @@ func compilerWithSettings(t *testing.T, settings *configv1.RuntimeDefaultsConfig
 		translator.HarnessTypeKagent: kagenttranslator.NewCompiler(ctx, collections, settings),
 		translator.HarnessTypeBYO:    byotranslator.NewCompiler(ctx, collections, settings),
 	}, testHarnessImages, settings)
+}
+
+func TestCompileAgentSubAgentOutputSchema(t *testing.T) {
+	schema := &apiextensionsv1.JSON{Raw: []byte(`{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","fail"]}},"required":["verdict"],"additionalProperties":false}`)}
+	servers := remoteMCPServer("search", "https://search.example.com/mcp")
+
+	t.Run("Given a kagent Harness, when an AsTool subagent's template has an output schema, assert that only that subagent is constrained by it", func(t *testing.T) {
+		harness := modeHarness("kagent")
+		root, reviewer, drafter := modeTemplates(v1alpha3.SubAgentModeAsTool, false)
+		reviewer.Spec.OutputSchema = schema
+
+		result, err := compiler(t, modelConfig(), reviewer, drafter, harness, servers).CompileAgent(t.Context(), inlineAgent(harness, root))
+		require.NoError(t, err)
+		var config configv1.ADKConfig
+		require.NoError(t, runtimeconfig.Unmarshal(result.ConfigJSON, &config))
+
+		require.JSONEq(t, string(schema.Raw), string(config.Agent.SubAgents[0].GetOutput().GetJsonSchema()))
+		require.Nil(t, config.Agent.SubAgents[1].GetOutput())
+		require.Nil(t, config.Agent.GetOutput(), "the root has no schema of its own")
+
+		unconstrained, _ := compileMode(t, harness, v1alpha3.SubAgentModeAsTool)
+		require.NotEqual(t, digest(t, unconstrained), digest(t, result), "the schema changes what the subagent returns, so it prepares a new revision")
+	})
+
+	t.Run("Given a kagent Harness, when a Handoff subagent's template has an output schema, assert that the subagent is not constrained", func(t *testing.T) {
+		// A Handoff subagent answers the user in the parent's session; nothing consumes a structured result.
+		harness := modeHarness("kagent")
+		root, reviewer, drafter := modeTemplates(v1alpha3.SubAgentModeHandoff, false)
+		reviewer.Spec.OutputSchema = schema
+
+		result, err := compiler(t, modelConfig(), reviewer, drafter, harness, servers).CompileAgent(t.Context(), inlineAgent(harness, root))
+		require.NoError(t, err)
+		var config configv1.ADKConfig
+		require.NoError(t, runtimeconfig.Unmarshal(result.ConfigJSON, &config))
+
+		require.Nil(t, config.Agent.SubAgents[0].GetOutput())
+	})
+
+	t.Run("Given a byo Harness, when an AsTool subagent's template has an output schema, assert that compilation is rejected", func(t *testing.T) {
+		harness := modeHarness("byo")
+		root, reviewer, drafter := modeTemplates(v1alpha3.SubAgentModeAsTool, false)
+		reviewer.Spec.OutputSchema = schema
+
+		_, err := compiler(t, modelConfig(), reviewer, drafter, harness, servers).CompileAgent(t.Context(), inlineAgent(harness, root))
+
+		var validation *translator.ValidationError
+		require.ErrorAs(t, err, &validation)
+		require.ErrorContains(t, err, `subagent "reviewer" has an output schema, which Harness runtime "byo" does not support`)
+	})
+
+	t.Run("Given a kagent Harness, when an AsTool subagent's strict schema breaks OpenAI's strict rules, assert that compilation is rejected", func(t *testing.T) {
+		harness := modeHarness("kagent")
+		root, reviewer, drafter := modeTemplates(v1alpha3.SubAgentModeAsTool, false)
+		reviewer.Spec.OutputSchema = &apiextensionsv1.JSON{Raw: []byte(`{"type":"object","properties":{"verdict":{"type":"string"}}}`)}
+		reviewer.Spec.OutputSchemaStrict = true
+
+		_, err := compiler(t, modelConfig(), reviewer, drafter, harness, servers).CompileAgent(t.Context(), inlineAgent(harness, root))
+
+		var validation *translator.ValidationError
+		require.ErrorAs(t, err, &validation)
+		require.ErrorContains(t, err, `subagent "reviewer": outputSchemaStrict`)
+	})
 }
