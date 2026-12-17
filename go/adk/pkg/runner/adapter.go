@@ -30,6 +30,14 @@ func agentNameFromAppName(appName string) string {
 	return appName
 }
 
+// Extensions are tools and plugins a custom runtime adds in code.
+type Extensions struct {
+	// Tools are added to the root agent.
+	Tools []adktool.Tool
+	// Plugins run after kagent's own plugins.
+	Plugins []*adkplugin.Plugin
+}
+
 // CreateRunnerConfig builds a runner.Config and subagent session IDs for A2A
 // stamping (from remote agent wiring in the agent builder).
 func CreateRunnerConfig(
@@ -39,6 +47,7 @@ func CreateRunnerConfig(
 	appName string,
 	memoryService *kagentmemory.KagentMemoryService,
 	controllerClient *controllerclient.Client,
+	ext Extensions,
 ) (runner.Config, error) {
 	log := logging.FromContext(ctx)
 
@@ -62,6 +71,8 @@ func CreateRunnerConfig(
 		}
 		extraTools = append(extraTools, shareTool)
 	}
+
+	extraTools = append(extraTools, ext.Tools...)
 
 	stsPlugin, err := buildTokenPropagationPlugin(ctx, log, runtimeconfig.ProcessConfig(config).TokenPropagation)
 	if err != nil {
@@ -105,6 +116,8 @@ func CreateRunnerConfig(
 			adkPlugins = append(adkPlugins, p)
 		}
 	}
+
+	adkPlugins = append(adkPlugins, ext.Plugins...)
 
 	cfg := runner.Config{
 		AppName:        appName,
